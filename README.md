@@ -1,163 +1,111 @@
 🏆 Champion–Challenger ML API
 
-A production-style Champion–Challenger machine learning deployment system that safely tests a new ML model against an existing production model using a 90/10 traffic split.
+A production-oriented Champion–Challenger machine learning API that safely tests a new ML model against the current production model using a 90/10 traffic split.
 
-The system uses FastAPI for serving predictions, MySQL for experiment and prediction logging, scikit-learn for model evaluation, and a controlled promotion workflow for replacing the Champion model when the Challenger demonstrates sufficient performance.
+The project combines:
 
-📌 Project Overview
+FastAPI for model serving
 
-In a real ML application, replacing a production model immediately can be risky.
+scikit-learn for ML models and evaluation
 
-Instead, this project uses the Champion–Challenger pattern:
+MySQL for prediction/feedback storage
 
-Champion → the current production model.
+Joblib for serialized model artifacts
 
-Challenger → a new model being tested.
+A 90% Champion / 10% Challenger traffic router
 
-90% of traffic → Champion.
+Offline experiment analysis
 
-10% of traffic → Challenger.
+Promotion eligibility checks
 
-Every prediction is logged in MySQL.
+Champion backup and rollback support
 
-When the real outcome becomes available, it is linked using the same request_id.
+Current implementation: this repository contains the core Champion–Challenger workflow. Model promotion replaces the Champion artifact on disk and creates a backup; the running API should be restarted or its predictor reload method invoked after promotion so the in-memory model reflects the new artifact.
 
-Offline analysis compares Champion and Challenger.
+🎯 Why This Project?
 
-A promotion check determines whether the Challenger is eligible to become the new Champion.
+In production ML, a newly trained model should not automatically replace the existing production model.
 
-The existing Champion is backed up before promotion.
+A safer workflow is:
 
-High-level flow
+                  New ML Model
+                       │
+                       ▼
+                  Challenger
+                       │
+                       │ 10% traffic
+                       ▼
+                 Real Requests
+                       │
+                       ▼
+                    MySQL
+                       │
+                 Real Outcomes
+                       │
+                       ▼
+                 Model Metrics
+                       │
+             ┌─────────┴─────────┐
+             │                   │
+          Champion           Challenger
+             │                   │
+             └─────────┬─────────┘
+                       ▼
+              Promotion Check
+                       │
+                Challenger wins?
+                  /          \
+                NO            YES
+                │              │
+                ▼              ▼
+          Keep Champion    Backup Champion
+                               │
+                               ▼
+                     Promote Challenger
 
-                         Client
-                           |
-                           | POST /predict
-                           v
-                    +--------------+
-                    |   FastAPI    |
-                    +------+-------+
-                           |
-                           v
-                    +--------------+
-                    | TrafficRouter|
-                    +------+-------+
-                           |
-                 +---------+---------+
-                 |                   |
-                90%                 10%
-                 |                   |
-                 v                   v
-          +------------+       +------------+
-          |  Champion  |       | Challenger |
-          | Logistic   |       | Random     |
-          | Regression |       | Forest     |
-          +------+-----+       +------+-----+
-                 |                    |
-                 +---------+----------+
-                           |
-                           v
-                    +--------------+
-                    |    MySQL     |
-                    | Prediction   |
-                    |    Logs      |
-                    +------+-------+
-                           |
-                           | Later
-                           | POST /feedback
-                           v
-                    +--------------+
-                    | Actual       |
-                    | Outcome      |
-                    +------+-------+
-                           |
-                           v
-                  +-------------------+
-                  | Model Evaluation  |
-                  +---------+---------+
-                            |
-                    +-------+-------+
-                    |               |
-                    v               v
-                Champion        Challenger
-                Metrics           Metrics
-                    |               |
-                    +-------+-------+
-                            |
-                            v
-                    Promotion Check
-                            |
-                            v
-                    Challenger wins?
-                       /        \
-                     NO          YES
-                     |            |
-                     v            v
-                 Keep old     Backup old
-                 Champion     Champion
-                                  |
-                                  v
-                         Challenger becomes
-                             Champion
+The goal is to reduce the risk of replacing a production model with a model that looked better offline but performs worse on real-world traffic.
 
-🎯 What This Project Demonstrates
+🚀 Core Features
 
-This project demonstrates practical concepts used in ML deployment and MLOps:
+✅ FastAPI REST API
 
-Machine learning model serving
+✅ 90/10 Champion–Challenger traffic routing
 
-REST API development
+✅ Logistic Regression Champion
 
-FastAPI
+✅ Random Forest Challenger
 
-90/10 A/B testing
+✅ Pydantic request/response validation
 
-Champion–Challenger model evaluation
+✅ MySQL prediction logging
 
-Production prediction logging
+✅ Unique request_id for prediction → outcome tracking
 
-MySQL persistence
+✅ Experiment ID tracking
 
-Feedback/outcome tracking
+✅ Prediction probability logging
 
-Offline model evaluation
+✅ /feedback endpoint for real outcomes
 
-Model performance comparison
+✅ Accuracy, precision, recall and F1 evaluation
 
-Model promotion
+✅ Offline analyze_results.py
 
-Model backup and rollback
+✅ Promotion eligibility checks
 
-Model reloading
+✅ Minimum Challenger sample requirement
 
-Experiment tracking
+✅ Minimum accuracy improvement requirement
 
-Separation of application logic and ML logic
+✅ Champion backup before promotion
 
-🧠 Champion–Challenger Concept
+✅ Rollback method
 
-Suppose the current production model is a Logistic Regression model:
+✅ Model reload capability in ModelPredictor
 
-Champion
-Logistic Regression
-Accuracy = 91%
+🏗️ Actual Repository Structure
 
-You train a new Random Forest model:
-
-Challenger
-Random Forest
-Accuracy = 93%
-
-Instead of immediately replacing the production model, the system sends:
-
-90% → Champion
-10% → Challenger
-
-After enough real-world outcomes have been collected, the system compares their performance.
-
-If the Challenger consistently performs better and satisfies the configured promotion requirements, it can become the new Champion.
-
-🏗️ Project Structure
+The current GitHub repository contains the following top-level structure:
 
 champion-challenger-ml-api/
 │
@@ -170,76 +118,136 @@ champion-challenger-ml-api/
 │   │   ├── router.py
 │   │   └── schema.py
 │   │
-│   ├── services/
-│   │   ├── predictor.py
-│   │   ├── logger.py
-│   │   ├── evaluator.py
-│   │   └── model_manager.py
-│   │
 │   ├── models/
 │   │   ├── champion_model.pkl
-│   │   ├── challenger_model.pkl
-│   │   └── backups/
+│   │   └── challenger_model.pkl
 │   │
-│   └── logs/
+│   └── services/
+│       ├── evaluator.py
+│       ├── logger.py
+│       ├── model_manager.py
+│       └── predictor.py
 │
 ├── analyze_results.py
-├── test_50_requests.py
 ├── requirements.txt
+├── train_models.py
 ├── .gitignore
 └── README.md
 
-📂 File-by-File Explanation
+The repository currently contains train_models.py at the root and does not contain a committed test_50_requests.py or app/logs/ directory. citeturn0view0turn1view0turn2view0turn2view1turn2view2
+
+📂 Project Files Explained
+
+train_models.py
+
+Creates the example ML dataset, trains both models, evaluates them on a held-out test set, and saves the resulting model artifacts.
+
+The current training script:
+
+Generates 5,000 synthetic applicant records
+
+Uses:
+
+age
+
+income
+
+credit_score
+
+existing_loans
+
+employment_years
+
+Creates an approved target
+
+Performs an 80/20 train-test split
+
+Trains:
+
+Logistic Regression → Champion
+
+Random Forest → Challenger
+
+Prints accuracy, precision, recall and classification reports
+
+Saves:
+
+app/models/champion_model.pkl
+app/models/challenger_model.pkl
+
+The repository's training script uses random_state=42 for reproducibility in the data generation, split and Random Forest configuration. citeturn5view2
+
+Run it
+
+python3 train_models.py
 
 app/main.py
 
-The main entry point of the FastAPI application.
+The main FastAPI application.
 
-It defines the API endpoints and connects the different services together.
+It connects the routing, prediction, logging, evaluation and model-management components.
 
-Responsibilities
+Current endpoints:
 
-Start the FastAPI application
+Method
 
-Receive prediction requests
+Endpoint
 
-Generate unique request_id
+Purpose
 
-Generate timestamps
+GET
 
-Ask the traffic router which model should receive the request
+/
 
-Run the selected model
+API status
 
-Save the prediction to MySQL
+GET
 
-Return the prediction to the client
+/health
 
-Receive actual outcomes
+Health check
 
-Trigger model metric evaluation
+GET
 
-Check model promotion eligibility
+/experiment
 
-Promote the Challenger
+Show 90/10 experiment configuration
 
-Main endpoints
+POST
 
-GET  /
-GET  /health
-GET  /experiment
-GET  /metrics
-GET  /promotion-check
+/predict
 
-POST /predict
-POST /feedback
-POST /promote
+Make a production prediction
+
+POST
+
+/feedback
+
+Save the actual outcome
+
+GET
+
+/metrics
+
+Compare Champion and Challenger
+
+GET
+
+/promotion-check
+
+Check Challenger promotion eligibility
+
+POST
+
+/promote
+
+Promote Challenger if eligible
+
+The current main.py selects one model using TrafficRouter, logs the selected model's prediction to MySQL, and returns the selected model in model_used. citeturn4view0
 
 app/core/config.py
 
-Stores configurable experiment settings.
-
-Example:
+Contains experiment configuration:
 
 CHALLENGER_TRAFFIC_PERCENT = 0.10
 
@@ -249,11 +257,11 @@ MIN_EVALUATION_SAMPLES = 100
 
 MIN_ACCURACY_IMPROVEMENT = 0.01
 
-What these values mean
+Meaning
 
 CHALLENGER_TRAFFIC_PERCENT
         ↓
-10% of traffic goes to Challenger
+10% Challenger traffic
 
 
 EXPERIMENT_ID
@@ -263,19 +271,23 @@ Identifies the experiment
 
 MIN_EVALUATION_SAMPLES
         ↓
-Minimum Challenger feedback required
+Minimum Challenger evaluated samples
 
 
 MIN_ACCURACY_IMPROVEMENT
         ↓
-Required Challenger improvement
-before promotion
+Required accuracy improvement
 
-Keeping these values in config.py means experiment settings can be changed without modifying the core prediction logic.
+These are the current values in the repository. citeturn4view1
 
 app/core/router.py
 
-Contains the 90/10 traffic-routing logic.
+Implements the traffic split.
+
+The router generates a random value and sends approximately:
+
+90% → Champion
+10% → Challenger
 
 Conceptually:
 
@@ -286,22 +298,25 @@ if random_value < 0.10:
 
 return "champion"
 
-Therefore:
+Because this is probabilistic routing, 50 requests might produce:
 
-0.00 – 0.09 → Challenger
-0.10 – 0.99 → Champion
+Champion:   44
+Challenger:  6
 
-Because the selection is random, 50 requests will not necessarily produce exactly 45 Champion and 5 Challenger requests.
+rather than exactly:
 
-For a larger number of requests, the observed percentage should generally move closer to the configured 90/10 distribution.
+Champion:   45
+Challenger: 5
+
+With more traffic, the observed distribution should generally approach the configured split. The repository's router is the component responsible for this decision. citeturn3view6
 
 app/core/schema.py
 
-Contains Pydantic models used to validate API requests and responses.
+Contains Pydantic schemas for API validation.
 
 PredictRequest
 
-Represents applicant information:
+Current features:
 
 {
   "age": 34,
@@ -325,7 +340,7 @@ Returns:
 
 FeedbackRequest
 
-Used when the actual outcome becomes known:
+Used to submit the real outcome:
 
 {
   "request_id": "...",
@@ -334,35 +349,45 @@ Used when the actual outcome becomes known:
 
 app/services/predictor.py
 
-Responsible for loading and running the ML models.
+Responsible for loading and executing the ML models.
 
-The predictor:
+It:
 
-Loads champion_model.pkl
+Locates the model directory.
 
-Loads challenger_model.pkl
+Loads champion_model.pkl.
 
-Converts incoming features into a Pandas DataFrame
+Loads challenger_model.pkl.
 
-Runs .predict()
+Builds a Pandas DataFrame using the expected feature names.
 
-Runs .predict_proba()
+Runs .predict().
 
-Returns the prediction and probability
+Runs .predict_proba().
 
-Models are loaded once when the application starts.
+Returns prediction, probability and model name.
 
-The predictor also contains a reload capability so models can be loaded again after promotion.
+The current predictor also contains:
+
+reload_models()
+
+which reloads both model artifacts from disk. citeturn5view0
+
+Feature order
+
+age
+income
+credit_score
+existing_loans
+employment_years
+
+Keeping this order consistent between training and inference is important.
 
 app/services/logger.py
 
-Responsible for storing prediction information in MySQL.
+Handles MySQL prediction logging and feedback updates.
 
-It separates database logging from the FastAPI application.
-
-This makes it easier to change the storage layer later without rewriting the API.
-
-Information logged
+When /predict is called, it stores:
 
 request_id
 experiment_id
@@ -371,15 +396,19 @@ model_used
 input_features
 prediction
 probability
-actual_outcome
+actual_outcome = NULL
 
-The actual outcome remains NULL until feedback is received.
+When /feedback is called, the existing row is updated using the same request_id.
+
+The current logger uses MySQL Connector/Python and connects to the champion_challenger database. citeturn6view0
 
 app/services/evaluator.py
 
-Responsible for calculating model performance.
+Reads predictions from MySQL where:
 
-It reads evaluated predictions from MySQL and calculates:
+actual_outcome IS NOT NULL
+
+and calculates:
 
 Accuracy
 
@@ -389,159 +418,114 @@ Recall
 
 F1 Score
 
-Number of samples
+Number of evaluated samples
 
-Correct predictions
-
-Incorrect predictions
-
-The evaluation is performed separately for:
+It evaluates:
 
 Champion
 
-and
+and:
 
 Challenger
+
+separately. citeturn5view1
+
+Important current behavior
+
+The evaluator currently filters by model_used and actual_outcome, but does not filter by experiment_id.
+
+Therefore, if multiple experiments are stored in the same predictions table, the current /metrics and promotion checks operate across all evaluated rows for each model.
+
+For a multi-experiment production system, experiment-level filtering should be added.
 
 app/services/model_manager.py
 
-Responsible for model lifecycle management.
+Handles model promotion and rollback operations.
 
-It handles:
+Promotion checks
 
-Promotion eligibility
+The current logic checks:
 
-Champion backup
+Challenger has at least MIN_EVALUATION_SAMPLES.
 
-Challenger promotion
+Both accuracy values are available.
 
-Rollback
+Challenger accuracy exceeds Champion accuracy by at least MIN_ACCURACY_IMPROVEMENT.
 
-Model file management
+Current configuration:
 
-Before promotion:
+Minimum Challenger samples = 100
 
-Champion
-   ↓
-Backup
+Minimum accuracy improvement = 0.01
 
-Then:
+The current implementation then:
 
-Challenger
-   ↓
-champion_model.pkl
+Backup Champion
+      ↓
+Copy Challenger
+      ↓
+Replace champion_model.pkl
 
-The predictor can then reload the models.
+It also contains a rollback method that can restore a supplied Champion backup. citeturn4view2
+
+Important current behavior
+
+The current /promote endpoint calls model_manager.promote_challenger(), but main.py does not currently call predictor.reload_models() afterward. citeturn4view0turn5view0
+
+Therefore, after a promotion, restart FastAPI to guarantee that the in-memory Champion model matches the new champion_model.pkl.
+
+A future improvement is to call:
+
+predictor.reload_models()
+
+immediately after successful promotion.
 
 app/models/champion_model.pkl
 
-The current production model.
+The current production/Champion model artifact.
 
-Example:
+The training script creates this from:
 
-Logistic Regression
+LogisticRegression(max_iter=1000)
 
-This model receives approximately 90% of production traffic.
+and saves it to:
+
+app/models/champion_model.pkl
+
+citeturn5view2
 
 app/models/challenger_model.pkl
 
-The new model currently being tested.
+The model currently being tested.
 
-Example:
+The training script creates it using:
 
-Random Forest
+RandomForestClassifier(
+    n_estimators=100,
+    random_state=42
+)
 
-This model receives approximately 10% of production traffic.
+and saves it to:
 
-app/models/backups/
+app/models/challenger_model.pkl
 
-Contains backups of previous Champion models.
-
-This is important because promotion should not destroy the previous production model.
-
-Example:
-
-backups/
-├── champion_20260828_103000.pkl
-├── champion_20260830_151200.pkl
-└── champion_20260902_091500.pkl
-
-These backups can be used for rollback.
-
-app/logs/
-
-Reserved for application logs if local file logging is added later.
-
-Prediction data itself is stored in MySQL.
+citeturn5view2
 
 analyze_results.py
 
-Standalone offline analysis script.
+Offline analysis script.
 
-Unlike main.py, this file is not part of the live API.
+It is separate from the live FastAPI service and is intended for analyzing stored experiment results.
 
-It reads prediction outcomes from MySQL and produces a model comparison report.
+Use it after prediction outcomes have been recorded in MySQL.
 
-Example:
+python3 analyze_results.py
 
-CHAMPION-CHALLENGER EXPERIMENT REPORT
-
-Metric                  Champion    Challenger
-------------------------------------------------
-Samples                     450          50
-Correct                     414          48
-Incorrect                    36           2
-Accuracy %                 92.00%       96.00%
-Precision %                93.10%       96.80%
-Recall %                   90.90%       95.20%
-F1 Score %                 92.00%       96.00%
-
-It is useful for manually inspecting an experiment before promotion.
-
-test_50_requests.py
-
-A test/experiment script that sends approximately 50 requests to the FastAPI server.
-
-It can be used to demonstrate:
-
-90/10 traffic routing
-
-Request generation
-
-Prediction logging
-
-Request ID tracking
-
-Feedback submission
-
-Experiment completion
-
-Example:
-
-Total requests : 50
-Champion       : 45
-Challenger     : 5
-
-Champion %     : 90.00%
-Challenger %   : 10.00%
-
-The exact split will vary because routing is random.
+It calculates and reports model performance metrics.
 
 requirements.txt
 
-Contains the Python dependencies required by the project.
-
-Typical dependencies include:
-
-fastapi
-uvicorn
-pydantic
-pandas
-numpy
-scikit-learn
-joblib
-mysql-connector-python
-requests
+Contains the Python packages needed by the project.
 
 Install them with:
 
@@ -549,23 +533,129 @@ pip install -r requirements.txt
 
 .gitignore
 
-Prevents unnecessary or sensitive files from being committed to Git.
+Prevents local/generated/sensitive files from being committed.
 
-Typical ignored files include:
+Do not commit:
 
 .venv/
-__pycache__/
 .env
-*.log
-*.db
-backups/
-.ipynb_checkpoints/
+__pycache__/
+database credentials
+secret keys
+local logs
+model backups that should remain local
 
-Never commit real passwords, API keys, database credentials, or other secrets.
+🧠 How the Complete System Works
 
-🗄️ MySQL Database
+1. Train the models
 
-The project uses MySQL instead of SQLite.
+Run:
+
+python3 train_models.py
+
+This produces:
+
+champion_model.pkl
+challenger_model.pkl
+
+2. Start FastAPI
+
+From the repository root:
+
+uvicorn app.main:app --reload
+
+Unless another port is explicitly configured, Uvicorn's default is:
+
+http://127.0.0.1:8000
+
+Swagger UI:
+
+http://127.0.0.1:8000/docs
+
+You can choose another port with:
+
+uvicorn app.main:app --reload --port 8006
+
+🧪 API Usage
+
+Check API
+
+GET /
+
+Expected:
+
+{
+  "message": "Champion-Challenger ML API is running"
+}
+
+Health Check
+
+GET /health
+
+Expected:
+
+{
+  "status": "healthy"
+}
+
+Check Experiment Configuration
+
+GET /experiment
+
+Expected structure:
+
+{
+  "experiment": "90/10 Champion-Challenger",
+  "challenger_traffic_percentage": 0.1,
+  "champion_traffic_percentage": 0.9
+}
+
+🔮 Make a Prediction
+
+POST /predict
+
+Request:
+
+{
+  "age": 34,
+  "income": 52000,
+  "credit_score": 690,
+  "existing_loans": 1,
+  "employment_years": 4
+}
+
+Possible response:
+
+{
+  "request_id": "b3f1c2a4-9e21-4d3e-8a2f-1234567890ab",
+  "prediction": "approved",
+  "probability": 0.992,
+  "model_used": "champion",
+  "timestamp": "2026-08-28T10:42:11Z"
+}
+
+The important field for the experiment is:
+
+model_used
+
+It tells you whether that request was handled by Champion or Challenger.
+
+🔗 Submit the Real Outcome
+
+Once the actual outcome becomes available:
+
+POST /feedback
+
+Example:
+
+{
+  "request_id": "b3f1c2a4-9e21-4d3e-8a2f-1234567890ab",
+  "actual_outcome": "approved"
+}
+
+The API updates the same MySQL row using request_id.
+
+🗄️ MySQL Setup
 
 Create the database:
 
@@ -595,260 +685,7 @@ CREATE TABLE predictions (
 
 );
 
-🔄 Prediction Lifecycle
-
-Step 1 — Client sends prediction
-
-POST /predict
-
-Example:
-
-{
-  "age": 34,
-  "income": 52000,
-  "credit_score": 690,
-  "existing_loans": 1,
-  "employment_years": 4
-}
-
-Step 2 — Router selects a model
-
-                 Request
-                    |
-              Traffic Router
-               /          \
-             90%          10%
-              |             |
-              v             v
-          Champion      Challenger
-
-Step 3 — Model predicts
-
-The selected model produces:
-
-prediction
-probability
-
-For example:
-
-prediction = approved
-probability = 0.992
-
-Step 4 — Prediction is saved
-
-MySQL stores:
-
-request_id
-experiment_id
-timestamp
-model_used
-input_features
-prediction
-probability
-actual_outcome = NULL
-
-Step 5 — Client receives response
-
-Example:
-
-{
-  "request_id": "b3f1c2a4-9e21-4d3e-8a2f-1234567890ab",
-  "prediction": "approved",
-  "probability": 0.992,
-  "model_used": "champion",
-  "timestamp": "2026-08-28T10:42:11Z"
-}
-
-🔗 Feedback Lifecycle
-
-When the actual business outcome becomes available:
-
-POST /feedback
-
-Example:
-
-{
-  "request_id": "b3f1c2a4-9e21-4d3e-8a2f-1234567890ab",
-  "actual_outcome": "approved"
-}
-
-The database row becomes:
-
-prediction       = approved
-actual_outcome   = approved
-
-The model prediction can now be evaluated.
-
-📊 Model Evaluation
-
-Run:
-
-python3 analyze_results.py
-
-The script compares Champion and Challenger using:
-
-Accuracy
-
-Correct predictions / Total predictions
-
-Precision
-
-How reliable positive predictions are.
-
-Recall
-
-How many actual positive cases the model successfully identifies.
-
-F1 Score
-
-A combined measure of precision and recall.
-
-🚦 Promotion Workflow
-
-The Challenger should not be promoted simply because it has a higher accuracy.
-
-The system checks:
-
-1. Does Challenger have enough evaluated samples?
-                    |
-                    v
-2. Are both model metrics available?
-                    |
-                    v
-3. Is Challenger sufficiently better?
-                    |
-                    v
-4. If yes → backup Champion
-                    |
-                    v
-5. Promote Challenger
-                    |
-                    v
-6. Reload models
-
-Example configuration:
-
-MIN_EVALUATION_SAMPLES = 100
-
-MIN_ACCURACY_IMPROVEMENT = 0.01
-
-This means the Challenger needs at least 100 evaluated samples and approximately a 1 percentage-point accuracy improvement under the current simple promotion rule.
-
-For a real production system, statistical significance and confidence intervals should also be considered.
-
-🔙 Rollback
-
-If the newly promoted model causes problems, the previous Champion can be restored from:
-
-app/models/backups/
-
-Conceptually:
-
-New Champion
-     |
-     | problem detected
-     v
-Rollback
-     |
-     v
-Previous Champion
-
-This is important because production ML systems should have a recovery path.
-
-🚀 Installation
-
-1. Clone the repository
-
-git clone https://github.com/YOUR_USERNAME/champion-challenger-ml-api.git
-
-cd champion-challenger-ml-api
-
-2. Create a virtual environment
-
-python3 -m venv .venv
-
-Activate it:
-
-source .venv/bin/activate
-
-3. Install dependencies
-
-pip install -r requirements.txt
-
-🗄️ Configure MySQL
-
-Create:
-
-champion_challenger
-
-database and the predictions table described above.
-
-Configure your local MySQL credentials in the application's configuration.
-
-For a production environment, credentials should be provided through environment variables or a secret-management system rather than hardcoded.
-
-▶️ Run the FastAPI Application
-
-From the project root:
-
-uvicorn app.main:app --reload
-
-The API will normally be available at:
-
-http://127.0.0.1:8006
-
-FastAPI interactive documentation:
-
-http://127.0.0.1:8006/docs
-
-🧪 Test the API
-
-Health check
-
-GET /health
-
-Expected:
-
-{
-  "status": "healthy"
-}
-
-Prediction
-
-POST /predict
-
-Example:
-
-{
-  "age": 34,
-  "income": 52000,
-  "credit_score": 690,
-  "existing_loans": 1,
-  "employment_years": 4
-}
-
-Feedback
-
-Use the request_id returned by /predict.
-
-POST /feedback
-
-Example:
-
-{
-  "request_id": "YOUR_REQUEST_ID",
-  "actual_outcome": "approved"
-}
-
-🧪 Run a 50-Request Experiment
-
-With FastAPI running:
-
-python3 test_50_requests.py
-
-This sends approximately 50 requests through the API.
-
-You can then inspect the distribution:
+Inspect experiment traffic
 
 SELECT
     model_used,
@@ -856,7 +693,7 @@ SELECT
 FROM predictions
 GROUP BY model_used;
 
-And calculate observed traffic percentages:
+Calculate observed traffic percentage
 
 SELECT
     model_used,
@@ -869,13 +706,20 @@ SELECT
 FROM predictions
 GROUP BY model_used;
 
-📈 Analyze the Experiment
+📊 Analyze Results
 
-Run:
+After feedback has been submitted:
 
 python3 analyze_results.py
 
-This retrieves evaluated predictions from MySQL and compares the models.
+The evaluation process compares:
+
+                 Champion     Challenger
+                    │              │
+                    ├─ Accuracy    │
+                    ├─ Precision   │
+                    ├─ Recall      │
+                    └─ F1 Score    │
 
 🔍 Check Promotion Eligibility
 
@@ -883,98 +727,186 @@ Use:
 
 GET /promotion-check
 
-The endpoint checks whether the Challenger satisfies the configured promotion requirements.
+The endpoint checks the current MySQL evaluation results against:
 
-🚀 Promote the Challenger
+MIN_EVALUATION_SAMPLES = 100
+MIN_ACCURACY_IMPROVEMENT = 0.01
 
-If the Challenger is eligible:
+Example decision:
+
+{
+  "promotion": {
+    "eligible": false,
+    "reason": "Not enough Challenger evaluation samples."
+  }
+}
+
+🚀 Promote Challenger
+
+If the Challenger satisfies the promotion rules:
 
 POST /promote
 
-The promotion workflow:
+The current workflow is:
+
+Challenger eligible
+       ↓
+Backup Champion
+       ↓
+Copy Challenger artifact
+       ↓
+Replace champion_model.pkl
+       ↓
+Restart API / reload predictor
+       ↓
+New Champion active
+
+The old Champion backup is retained for rollback.
+
+🔙 Rollback
+
+ModelManager includes a rollback operation.
+
+Conceptually:
 
 Current Champion
-       |
-       v
-Create backup
-       |
-       v
-Challenger
-       |
-       v
-champion_model.pkl
-       |
-       v
-Reload models
+      │
+      │ problem
+      ▼
+Backup
+      │
+      ▼
+Restore previous Champion
 
-⚠️ Important Experimental Limitation
+The backup file is created during promotion.
 
-A 90/10 experiment means the two models do not receive equal traffic.
+⚠️ Important Production Notes
 
-For example, after 1,000 requests:
+This is a production-oriented learning project, not a complete production deployment.
 
-Champion       ≈ 900
-Challenger     ≈ 100
+There are several areas that should be improved before using the system for real business decisions.
 
-Therefore the Challenger may take longer to collect enough feedback.
+1. Environment Variables
 
-The 90/10 approach is useful when the goal is safe exposure of a new model to a small percentage of real traffic.
+The current repository uses a placeholder MySQL password in the database configuration:
 
-For a pure scientific comparison where both models should see exactly the same inputs, a shadow-evaluation architecture can be more appropriate.
+YOUR_MYSQL_PASSWORD
 
-🌍 Where Can This Architecture Be Used?
+Move credentials to environment variables before production.
 
-The Champion–Challenger pattern can be applied anywhere an ML model makes production decisions and a newer model needs to be tested safely.
+Example:
+
+MYSQL_HOST
+MYSQL_USER
+MYSQL_PASSWORD
+MYSQL_DATABASE
+
+Never commit real database credentials.
+
+2. Experiment Isolation
+
+The current evaluator does not filter metrics by experiment_id.
+
+If you run multiple experiments, add experiment-level filtering so:
+
+experiment-001
+
+does not get mixed with:
+
+experiment-002
+
+3. Statistical Testing
+
+The current promotion rule uses a simple accuracy threshold.
+
+For production, consider:
+
+confidence intervals
+
+statistical significance
+
+appropriate hypothesis testing
+
+minimum effect size
+
+business KPIs
+
+A Challenger being 0.2% better on a small sample should not automatically trigger promotion.
+
+4. Model Reload
+
+The predictor has a reload_models() method, but the current /promote route does not call it automatically.
+
+After promotion, restart the API:
+
+uvicorn app.main:app --reload
+
+or update the promotion flow to call:
+
+predictor.reload_models()
+
+after a successful promotion.
+
+5. 90/10 Traffic Is Random
+
+The system does not guarantee exactly:
+
+90 requests Champion
+10 requests Challenger
+
+for every 100 requests.
+
+It implements a probability-based traffic split.
+
+For example:
+
+50 requests
+
+Champion     47
+Challenger    3
+
+is possible.
+
+Larger samples produce a more stable observed distribution.
+
+🌍 Where Champion–Challenger Systems Can Be Used
+
+The architecture is useful whenever a new ML model needs to be introduced without immediately exposing all production traffic to it.
 
 💳 Financial Services
 
-Examples:
+Credit risk
 
 Loan approval
-
-Credit-risk prediction
 
 Default prediction
 
 Fraud detection
 
-Example:
-
-Champion → existing credit-risk model
-Challenger → new credit-risk model
+Champion → Existing risk model
+Challenger → New risk model
 
 🛒 E-commerce
 
-Examples:
-
-Product recommendations
-
-Customer purchase prediction
+Recommendation systems
 
 Search ranking
 
+Purchase prediction
+
 Customer segmentation
-
-Example:
-
-Champion → existing recommendation model
-Challenger → improved recommendation model
 
 🎬 Media & Streaming
 
-Examples:
+Content recommendations
 
-Movie recommendations
+Feed ranking
 
-Content ranking
+Engagement prediction
 
-Personalized feeds
-
-User engagement prediction
+Personalization
 
 📢 Advertising
-
-Examples:
 
 Click-through-rate prediction
 
@@ -986,121 +918,264 @@ Audience targeting
 
 🏭 Manufacturing
 
-Examples:
-
 Predictive maintenance
 
-Equipment failure prediction
+Failure prediction
 
 Quality inspection
 
 Anomaly detection
 
-🏥 Healthcare
-
-Potential applications include:
-
-Risk prediction
-
-Patient outcome prediction
-
-Medical workflow prioritization
-
-Healthcare deployments require additional validation, safety controls, privacy protections, and regulatory compliance.
-
 🚚 Logistics
-
-Examples:
 
 Delivery-time prediction
 
-Route optimization
-
 Demand forecasting
 
-Fleet maintenance prediction
+Route optimization
 
-🛡️ Production Improvements
+Fleet maintenance
 
-This project is intentionally a production-style learning implementation.
+🔐 Production Architecture Improvements
 
-A larger production system would typically add:
+A larger production implementation could add:
 
-Authentication and authorization
+                    API Gateway
+                         │
+                         ▼
+                   FastAPI Service
+                         │
+                  Traffic Router
+                   /          \
+                  /            \
+           Champion          Challenger
+                \                /
+                 \              /
+                    MySQL
+                      │
+                      ▼
+                Monitoring
+                      │
+              ┌───────┴────────┐
+              ▼                ▼
+          Evaluation       Alerts
+              │
+              ▼
+        Model Registry
+              │
+              ▼
+        Promotion System
+              │
+              ▼
+          Rollback
 
-HTTPS
-
-Environment-based configuration
-
-Secret management
-
-Database connection pooling
-
-Structured logging
-
-Monitoring
-
-Alerting
-
-Model versioning
-
-Model registry
-
-Statistical significance testing
-
-Confidence intervals
-
-Automated rollback
-
-Data drift monitoring
-
-Feature drift monitoring
-
-Prediction drift monitoring
-
-Latency monitoring
-
-Error-rate monitoring
-
-CI/CD
+Recommended future components:
 
 Docker
 
-Kubernetes
+CI/CD
+
+MLflow
+
+Model registry
+
+Prometheus
+
+Grafana
 
 Cloud deployment
 
-🔮 Future Improvements
+Secret management
 
-Potential next steps:
+Statistical testing
 
-☐ Dockerize the API
+Drift monitoring
 
-☐ Add model versioning
+Automated rollback
 
-☐ Add statistical significance testing
+Authentication
 
-☐ Add confidence intervals
+HTTPS
 
-☐ Add automated rollback
+Database connection pooling
 
-☐ Add MLflow model registry
+🧪 Suggested Experiment Workflow
 
-☐ Add Prometheus monitoring
+For a learning/demo run:
 
-☐ Add Grafana dashboard
+Step 1
 
-☐ Add CI/CD with GitHub Actions
+Train models:
 
-☐ Add authentication
+python3 train_models.py
 
-☐ Add production secret management
+Step 2
 
-☐ Add model/data drift monitoring
+Start MySQL.
 
-☐ Deploy to cloud infrastructure
+Step 3
 
-🧰 Technology Stack
+Start FastAPI:
+
+uvicorn app.main:app --reload
+
+Step 4
+
+Open:
+
+http://127.0.0.1:8000/docs
+
+Step 5
+
+Call:
+
+GET /experiment
+
+Step 6
+
+Send many:
+
+POST /predict
+
+requests.
+
+Step 7
+
+Record the returned request_id.
+
+Step 8
+
+When the actual outcome is known, call:
+
+POST /feedback
+
+Step 9
+
+Analyze:
+
+python3 analyze_results.py
+
+Step 10
+
+Check:
+
+GET /promotion-check
+
+Step 11
+
+If eligible:
+
+POST /promote
+
+Step 12
+
+Restart/reload the API so the new Champion artifact is loaded into memory.
+
+🧩 Why the Architecture Is Split Into Services
+
+The project deliberately separates responsibilities.
+
+main.py
+   │
+   ├── router.py
+   │
+   ├── predictor.py
+   │
+   ├── logger.py
+   │
+   ├── evaluator.py
+   │
+   └── model_manager.py
+
+This means:
+
+Router
+
+Controls who gets the request.
+
+Predictor
+
+Controls how the model predicts.
+
+Logger
+
+Controls how prediction data is stored.
+
+Evaluator
+
+Controls how model performance is measured.
+
+Model Manager
+
+Controls how model versions are promoted and restored.
+
+This separation makes the project easier to maintain and extend.
+
+📚 Learning Objectives
+
+This project helps demonstrate practical understanding of:
+
+ML model training
+
+Model serialization
+
+Model serving
+
+FastAPI
+
+REST APIs
+
+Request validation
+
+Traffic routing
+
+A/B testing
+
+Experiment tracking
+
+MySQL persistence
+
+Feedback collection
+
+Offline model evaluation
+
+Model promotion
+
+Model backup
+
+Rollback
+
+MLOps architecture
+
+🔮 Future Roadmap
+
+✅ Train Champion and Challenger
+✅ Save model artifacts
+✅ FastAPI prediction API
+✅ 90/10 traffic routing
+✅ MySQL prediction logging
+✅ Request ID tracking
+✅ Feedback endpoint
+✅ Metrics endpoint
+✅ Offline analysis
+✅ Promotion eligibility
+✅ Champion backup
+✅ Rollback implementation
+
+🚧 Automatic predictor reload after promotion
+🚧 Experiment-level metric filtering
+🚧 Secure environment-based configuration
+🚧 Statistical significance testing
+🚧 Model versioning
+🚧 Model registry
+🚧 Automated rollback
+🚧 Monitoring dashboard
+🚧 Data/model drift detection
+🚧 Docker
+🚧 CI/CD
+🚧 Cloud deployment
+
+🛠️ Technology Stack
 
 Technology
 
@@ -1108,148 +1183,82 @@ Purpose
 
 Python
 
-Main programming language
+Application and ML logic
 
 FastAPI
 
-REST API and model serving
+REST API
+
+Uvicorn
+
+API server
 
 Pydantic
 
 Request/response validation
 
-Scikit-learn
-
-Machine learning and evaluation
-
 Pandas
 
 Feature preparation
 
+NumPy
+
+Synthetic training data
+
+scikit-learn
+
+ML models and evaluation
+
 Joblib
 
-Model serialization/loading
+Model serialization
 
 MySQL
 
-Prediction and experiment storage
+Prediction and outcome storage
 
-Uvicorn
+mysql-connector-python
 
-ASGI server
+MySQL connectivity
 
-Requests
+⭐ Portfolio Value
 
-API testing
+This project goes beyond a basic:
 
-🎓 Learning Objectives
+Train model → calculate accuracy → done
 
-By completing this project, you practice:
-
-Training ML models
-
-Saving ML model artifacts
-
-Loading models into an API
-
-Building REST endpoints
-
-Validating input data
-
-Routing production traffic
-
-Logging predictions
-
-Linking predictions to real outcomes
-
-Evaluating production model performance
-
-Comparing Champion and Challenger models
-
-Managing model versions
-
-Promoting a new model
-
-Backing up the previous production model
-
-Rolling back when necessary
-
-📌 Project Status
-
-Current implementation:
-
-✅ FastAPI API
-
-✅ Champion model
-
-✅ Challenger model
-
-✅ 90/10 traffic routing
-
-✅ MySQL logging
-
-✅ Request ID tracking
-
-✅ Feedback endpoint
-
-✅ Experiment ID
-
-✅ Offline evaluation
-
-✅ Promotion eligibility checks
-
-✅ Champion backup
-
-✅ Model reload
-
-🚧 Automated statistical significance
-
-🚧 Automated rollback
-
-🚧 Model registry
-
-🚧 Monitoring dashboard
-
-🚧 Cloud deployment
-
-⭐ Why This Project Matters
-
-A machine learning model is not finished when training reaches a high accuracy score.
-
-A production ML system also needs to answer:
-
-How do we deploy the model?
-        ↓
-How do we test a new model safely?
-        ↓
-How do we monitor real-world performance?
-        ↓
-How do we compare models?
-        ↓
-How do we promote a better model?
-        ↓
-How do we roll back if something goes wrong?
-
-This project demonstrates that complete lifecycle:
+It demonstrates the broader ML lifecycle:
 
 Train
   ↓
+Serialize
+  ↓
 Deploy
   ↓
-Experiment
+Route real traffic
   ↓
-Collect Outcomes
+Collect predictions
+  ↓
+Collect real outcomes
   ↓
 Evaluate
   ↓
+Compare
+  ↓
 Promote
   ↓
-Monitor
+Backup
   ↓
 Rollback if necessary
+
+That is the core idea behind production-oriented MLOps and model lifecycle management.
 
 👨‍💻 Author
 
 Divyanshu Singh Nathawat
 
-Built as a practical Machine Learning / MLOps portfolio project demonstrating production-oriented model deployment and Champion–Challenger experimentation.
+Machine Learning / Data Science portfolio project.
+
+Repository:
+
+https://github.com/Divyanshu0Raj/champion-challenger-ml-api
